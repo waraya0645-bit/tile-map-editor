@@ -140,6 +140,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
 <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
 <h2 style="margin:0">マップ</h2><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><span id="dimensions" class="small">18列 × 10行</span><div class="zoom-controls" aria-label="マップの拡大・縮小"><button id="zoomOut" type="button" aria-label="縮小">−</button><span id="zoomValue" class="zoom-value">1.00×</span><button id="zoomIn" type="button" aria-label="拡大">＋</button></div><label style="display:flex;align-items:center;gap:6px">背景色<input id="mapBackground" type="color" value="#ffffff" aria-label="マップの背景色"></label><button id="toggleMinimap" type="button" aria-pressed="false">参照ウィンドウを表示</button></div>
 </div>
+<div id="tileCoordinates" class="small" style="margin:6px 0">座標：-（左上が0,0）</div>
 <div class="map-size-controls">
 <label>表示幅 <span id="viewportWidthValue" class="map-size-value">100%</span><input id="viewportWidth" type="range" min="25" max="100" step="1" value="100"></label>
 <label>表示高さ <span id="viewportHeightValue" class="map-size-value">360px</span><input id="viewportHeight" type="range" min="120" max="1200" step="10" value="360"></label>
@@ -658,6 +659,9 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   // Touch gestures: one finger paints; two fingers can scroll and zoom simultaneously; two-finger tap undoes.
   let gestureMode='idle',touchStart=null,lastTouch=null,touchMoved=false,touchStartCell=null,lastPaintedIndex=-1;
   let pinchStartDistance=0,pinchStartSize=cellSize,twoFingerState=null;
+  let touchLongPressTimer=null,longPressTriggered=false;
+  function cancelTouchLongPress(){if(touchLongPressTimer!==null){clearTimeout(touchLongPressTimer);touchLongPressTimer=null;}}
+  function armTouchLongPress(cell){cancelTouchLongPress();longPressTriggered=false;if(!cell)return;touchLongPressTimer=setTimeout(()=>{touchLongPressTimer=null;if(gestureMode!=='pending'||touchMoved||!touchStartCell)return;longPressTriggered=true;gestureMode='eyedropper';sampleTileAtCell(cell);},550);}
   let suppressCellClick=false;
   const distance=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
   const midpoint=(a,b)=>({x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2});
@@ -675,9 +679,34 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   }
   function paintAtPoint(x,y){const cell=cellAtPoint(x,y);if(!cell||cell.index===lastPaintedIndex)return;lastPaintedIndex=cell.index;paintBrush(cell.x,cell.y);}
   function paintCellElement(cell){if(!cell)return;lastPaintedIndex=cell.index;paintBrush(cell.x,cell.y);}
+  function colorToInputHex(color){
+    if(/^#[0-9a-f]{6}$/i.test(color))return color;
+    const match=String(color).match(/^hsl\(([-\d.]+)\s+([\d.]+)%\s+([\d.]+)%\)$/i);
+    if(!match)return '#ff00ff';
+    const h=((Number(match[1])%360)+360)%360,s=Math.max(0,Math.min(1,Number(match[2])/100)),l=Math.max(0,Math.min(1,Number(match[3])/100));
+    const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;
+    let rgb;
+    if(h<60)rgb=[c,x,0];else if(h<120)rgb=[x,c,0];else if(h<180)rgb=[0,c,x];else if(h<240)rgb=[0,x,c];else if(h<300)rgb=[x,0,c];else rgb=[c,0,x];
+    return '#'+rgb.map(v=>Math.round((v+m)*255).toString(16).padStart(2,'0')).join('');
+  }
+  function sampleTileAtCell(cell){
+    if(!cell)return;
+    commitStroke();
+    let number=0;
+    for(const layer of layers){const value=layer.map[cell.y]?.[cell.x]??0;if(value!==0&&layer.opacity>0)number=value;}
+    const color=palette.get(number)?.color||(number===0?'#ffffff':'#ff00ff');
+    selected=number;
+    $('tileNumber').value=String(number);
+    $('tileColor').value=colorToInputHex(color);
+    $('selectedLabel').textContent='選択中：'+label(number);
+    $('tileCoordinates').textContent=`座標：X=${cell.x}, Y=${cell.y}（タイル番号：${number}）`;
+    renderPalette();
+    say(`座標（${cell.x}, ${cell.y}）のタイル${number}をスポイトで取得しました。`);
+  }
   function suppressSyntheticClick(){suppressCellClick=true;setTimeout(()=>{suppressCellClick=false;},450);}
-  function resetTouchState(){gestureMode='idle';touchStart=null;lastTouch=null;touchMoved=false;touchStartCell=null;lastPaintedIndex=-1;pinchStartDistance=0;twoFingerState=null;}
+  function resetTouchState(){cancelTouchLongPress();gestureMode='idle';touchStart=null;lastTouch=null;touchMoved=false;touchStartCell=null;lastPaintedIndex=-1;pinchStartDistance=0;twoFingerState=null;longPressTriggered=false;}
   function startTwoFingerGesture(touches){
+    cancelTouchLongPress();longPressTriggered=false;
     commitStroke();
     const a=point(touches[0]),b=point(touches[1]),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
     twoFingerState={lastCenter:mid,startCenter:mid,baseDistance:Math.hypot(a.x-b.x,a.y-b.y),startedAt:Date.now(),moved:false};
@@ -707,7 +736,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
     if(e.touches.length===1){
       const t=e.touches[0];
       gestureMode='pending';touchStart={x:t.clientX,y:t.clientY};lastTouch={x:t.clientX,y:t.clientY};
-      touchStartCell=cellAtPoint(t.clientX,t.clientY);touchMoved=false;lastPaintedIndex=-1;
+      touchStartCell=cellAtPoint(t.clientX,t.clientY);touchMoved=false;lastPaintedIndex=-1;armTouchLongPress(touchStartCell);
     }
   },{passive:false});
   canvasScroll.addEventListener('touchmove',e=>{
@@ -726,7 +755,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
     if(e.touches.length===1&&lastTouch&&(gestureMode==='pending'||gestureMode==='paint')){
       const t=e.touches[0];
       if(!touchMoved&&touchStart&&Math.hypot(t.clientX-touchStart.x,t.clientY-touchStart.y)>7){
-        touchMoved=true;gestureMode='paint';beginStroke();paintCellElement(touchStartCell);
+        cancelTouchLongPress();longPressTriggered=false;touchMoved=true;gestureMode='paint';beginStroke();paintCellElement(touchStartCell);
       }
       if(gestureMode==='paint'&&touchMoved){paintAtPoint(t.clientX,t.clientY);e.preventDefault();}
       lastTouch={x:t.clientX,y:t.clientY};
@@ -742,8 +771,9 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
       e.preventDefault();return;
     }
     if(e.touches.length===0&&touchStart){
+      cancelTouchLongPress();
       const changed=e.changedTouches[0];
-      if(!touchMoved){const cell=cellAtPoint(changed.clientX,changed.clientY);if(cell)paintCellElement(cell);}
+      if(!touchMoved&&!longPressTriggered){const cell=cellAtPoint(changed.clientX,changed.clientY);if(cell)paintCellElement(cell);}
       commitStroke();suppressSyntheticClick();resetTouchState();e.preventDefault();
     }
   },{passive:false});
@@ -760,20 +790,36 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   });
   mapCanvas.addEventListener('focus',scheduleCanvasRender);mapCanvas.addEventListener('blur',scheduleCanvasRender);
 
-  // Desktop: left mouse drag paints continuously without needing a mode switch.
-  let mousePainting=false;
+  // Desktop: holding still samples a tile; moving the pointer starts a paint stroke.
+  let mousePainting=false,mousePointerState=null,mouseLongPressTimer=null;
+  function cancelMouseLongPress(){if(mouseLongPressTimer!==null){clearTimeout(mouseLongPressTimer);mouseLongPressTimer=null;}}
   canvasScroll.addEventListener('pointerdown',e=>{
     if(e.pointerType!=='mouse'||e.button!==0)return;
     const cell=cellAtPoint(e.clientX,e.clientY);if(!cell)return;
-    commitStroke();beginStroke();mousePainting=true;paintCellElement(cell);e.preventDefault();
+    cancelMouseLongPress();
+    mousePointerState={pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,cell,moved:false,picked:false};
+    mouseLongPressTimer=setTimeout(()=>{
+      if(!mousePointerState||mousePointerState.moved)return;
+      mousePointerState.picked=true;sampleTileAtCell(mousePointerState.cell);
+    },550);
+    e.preventDefault();
   });
   window.addEventListener('pointermove',e=>{
-    if(!mousePainting)return;
-    paintAtPoint(e.clientX,e.clientY);e.preventDefault();
+    const state=mousePointerState;if(!state||e.pointerId!==state.pointerId)return;
+    if(!state.moved&&!state.picked&&Math.hypot(e.clientX-state.startX,e.clientY-state.startY)>7){
+      cancelMouseLongPress();state.moved=true;commitStroke();beginStroke();mousePainting=true;paintCellElement(state.cell);
+    }
+    if(state.moved&&mousePainting){paintAtPoint(e.clientX,e.clientY);e.preventDefault();}
   },{passive:false});
-  function finishMouseStroke(){if(!mousePainting)return;mousePainting=false;commitStroke();}
-  window.addEventListener('pointerup',finishMouseStroke);
-  window.addEventListener('pointercancel',finishMouseStroke);
+  function finishMouseStroke(e,cancelled=false){
+    const state=mousePointerState;if(!state||e.pointerId!==state.pointerId)return;
+    cancelMouseLongPress();
+    if(!cancelled&&!state.moved&&!state.picked)paintCellElement(state.cell);
+    if(mousePainting){mousePainting=false;commitStroke();}
+    mousePointerState=null;
+  }
+  window.addEventListener('pointerup',e=>finishMouseStroke(e,false));
+  window.addEventListener('pointercancel',e=>finishMouseStroke(e,true));
   $('selectedLabel').textContent='選択中：'+label(selected);
   const paletteRestored=restorePaletteFromStorage();
   updateGridScale();
