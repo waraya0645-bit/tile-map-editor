@@ -322,6 +322,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   const mapContext=mapCanvas.getContext('2d',{alpha:false});
   let canvasRenderQueued=false;
   let cursorX=0,cursorY=0;
+  let eyedropperMarkerCell=null;
   const MAP_PADDING=3,GRID_BORDER=1,GRID_GAP=1;
   const tilePitch=()=>cellSize+GRID_GAP;
   function scheduleCanvasRender(){
@@ -404,6 +405,20 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
     if(document.activeElement===mapCanvas&&cursorX<cols&&cursorY<rows){
       const sx=MAP_PADDING+GRID_BORDER+cursorX*pitch-scrollX,sy=MAP_PADDING+GRID_BORDER+cursorY*pitch-scrollY;
       mapContext.strokeStyle='#ffb000';mapContext.lineWidth=2;mapContext.strokeRect(sx+1,sy+1,Math.max(1,cellSize-2),Math.max(1,cellSize-2));
+    }
+    if(eyedropperMarkerCell){
+      const {x,y}=eyedropperMarkerCell;
+      if(x>=0&&x<cols&&y>=0&&y<rows){
+        const sx=MAP_PADDING+GRID_BORDER+x*pitch-scrollX,sy=MAP_PADDING+GRID_BORDER+y*pitch-scrollY;
+        const side=Math.max(9,Math.min(18,cellSize*0.72)),triangleHeight=side*Math.sqrt(3)/2,centerX=sx+cellSize/2;
+        mapContext.save();mapContext.beginPath();
+        mapContext.moveTo(centerX-side/2,sy-triangleHeight);
+        mapContext.lineTo(centerX+side/2,sy-triangleHeight);
+        mapContext.lineTo(centerX,sy);
+        mapContext.closePath();mapContext.fillStyle='#fff';mapContext.strokeStyle='#000';
+        mapContext.lineWidth=2;mapContext.lineJoin='round';mapContext.fill();mapContext.stroke();
+        mapContext.restore();
+      }
     }
   }
   function renderMap(){
@@ -691,6 +706,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   }
   function sampleTileAtCell(cell){
     if(!cell)return;
+    eyedropperMarkerCell={x:cell.x,y:cell.y};scheduleCanvasRender();
     commitStroke();
     let number=0;
     for(const layer of layers){const value=layer.map[cell.y]?.[cell.x]??0;if(value!==0&&layer.opacity>0)number=value;}
@@ -703,10 +719,11 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
     renderPalette();
     say(`座標（${cell.x}, ${cell.y}）のタイル${number}をスポイトで取得しました。`);
   }
+  function clearEyedropperMarker(){if(!eyedropperMarkerCell)return;eyedropperMarkerCell=null;scheduleCanvasRender();}
   function suppressSyntheticClick(){suppressCellClick=true;setTimeout(()=>{suppressCellClick=false;},450);}
-  function resetTouchState(){cancelTouchLongPress();gestureMode='idle';touchStart=null;lastTouch=null;touchMoved=false;touchStartCell=null;lastPaintedIndex=-1;pinchStartDistance=0;twoFingerState=null;longPressTriggered=false;}
+  function resetTouchState(){cancelTouchLongPress();clearEyedropperMarker();gestureMode='idle';touchStart=null;lastTouch=null;touchMoved=false;touchStartCell=null;lastPaintedIndex=-1;pinchStartDistance=0;twoFingerState=null;longPressTriggered=false;}
   function startTwoFingerGesture(touches){
-    cancelTouchLongPress();longPressTriggered=false;
+    cancelTouchLongPress();longPressTriggered=false;clearEyedropperMarker();
     commitStroke();
     const a=point(touches[0]),b=point(touches[1]),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
     twoFingerState={lastCenter:mid,startCenter:mid,baseDistance:Math.hypot(a.x-b.x,a.y-b.y),startedAt:Date.now(),moved:false};
@@ -814,6 +831,7 @@ hr{border:0;border-top:1px solid var(--border);margin:14px 0}
   function finishMouseStroke(e,cancelled=false){
     const state=mousePointerState;if(!state||e.pointerId!==state.pointerId)return;
     cancelMouseLongPress();
+    if(state.picked)clearEyedropperMarker();
     if(!cancelled&&!state.moved&&!state.picked)paintCellElement(state.cell);
     if(mousePainting){mousePainting=false;commitStroke();}
     mousePointerState=null;
