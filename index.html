@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .pen-size-button{width:40px;min-width:40px;height:38px;padding:4px;font-size:1.25rem;font-weight:700;line-height:1}
 .canvas-scroll{padding:0;overflow:auto;position:relative;isolation:isolate;}
 .canvas-world{position:relative;pointer-events:none;min-width:100%;min-height:100%;}
-.map-canvas{position:absolute;z-index:1;left:0;top:0;display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent;outline:none;}
+.map-canvas{position:absolute;z-index:1;left:0;top:0;display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none;}
 .map-canvas:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .map-canvas[aria-busy="true"]{cursor:progress}
 .zoom-controls{display:flex;align-items:center;gap:7px}
